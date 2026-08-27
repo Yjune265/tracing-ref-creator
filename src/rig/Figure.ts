@@ -1,12 +1,10 @@
 import {
-  BackSide,
   Box3,
   BoxGeometry,
   BufferGeometry,
   CapsuleGeometry,
   Group,
   Mesh,
-  MeshBasicMaterial,
   Object3D,
   Quaternion,
   SphereGeometry,
@@ -41,14 +39,6 @@ const BUILDS: Record<HumanBuild, BuildPreset> = {
   muscular: { girth: 1.24, scale: 1.01, head: 0.94 },
   heavy: { girth: 1.5, scale: 0.99, head: 1.0 },
   child: { girth: 0.95, scale: 0.66, head: 1.3 },
-};
-
-const outlineMaterial = new MeshBasicMaterial({ color: 0x10141a, side: BackSide });
-outlineMaterial.onBeforeCompile = (shader) => {
-  shader.vertexShader = shader.vertexShader.replace(
-    '#include <begin_vertex>',
-    '#include <begin_vertex>\n\ttransformed += normalize(objectNormal) * 0.019;',
-  );
 };
 
 const _v1 = new Vector3();
@@ -175,7 +165,7 @@ export class Figure {
   }
 
   private addOutline(node: Object3D, geometry: BufferGeometry, position: Vector3, scale: Vector3): void {
-    const outline = new Mesh(geometry, outlineMaterial);
+    const outline = new Mesh(geometry, materials.outline);
     outline.position.copy(position);
     outline.scale.copy(scale);
     outline.visible = materials.style === 'line';

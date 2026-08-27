@@ -1,5 +1,4 @@
 import {
-  BackSide,
   Box3,
   BoxGeometry,
   BufferGeometry,
@@ -7,7 +6,6 @@ import {
   ConeGeometry,
   Group,
   Mesh,
-  MeshBasicMaterial,
   Object3D,
   Quaternion,
   SphereGeometry,
@@ -20,14 +18,6 @@ import { anglesToQuat, clampAngles, quatToAngles, roundVec } from './angles';
 import { animalBones, ANIMAL_POSE_BY_ID, SPECIES } from './animals';
 import { solveIK } from './ik';
 import type { JointHandle } from './Figure';
-
-const outlineMaterial = new MeshBasicMaterial({ color: 0x10141a, side: BackSide });
-outlineMaterial.onBeforeCompile = (shader) => {
-  shader.vertexShader = shader.vertexShader.replace(
-    '#include <begin_vertex>',
-    '#include <begin_vertex>\n\ttransformed += normalize(objectNormal) * 0.015;',
-  );
-};
 
 const _v1 = new Vector3();
 const _v2 = new Vector3();
@@ -129,7 +119,7 @@ export class Animal {
     this.geometries.push(geo);
     this.meshes.push(mesh);
 
-    const outline = new Mesh(geo, outlineMaterial);
+    const outline = new Mesh(geo, materials.outline);
     outline.position.copy(pos);
     outline.scale.copy(scale);
     outline.visible = materials.style === 'line';

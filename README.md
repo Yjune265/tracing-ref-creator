@@ -91,7 +91,16 @@ two people fighting, low angle
 - **PNG 저장** — 2배 해상도로 저장. `배경 투명 저장`을 켜면 알파 채널이 있는 PNG가 나와
   다른 그림 위에 바로 올릴 수 있습니다. 저장 시 관절 핸들·그리드·기즈모는 자동으로 빠집니다.
 
-### 4. 링크로 공유
+### 4. 파일 하나로 배포하기
+
+```bash
+npm run build:single          # dist/standalone.html — 외부 파일이 하나도 없는 단일 HTML
+node scripts/build-single.mjs --body   # dist/standalone.body.html — 다른 페이지에 끼워 넣는 용도
+```
+
+`standalone.html`은 그냥 브라우저로 열어도 되고, 어떤 정적 호스팅에 올려도 됩니다.
+
+### 5. 링크로 공유
 
 `?q=` 파라미터로 장면을 바로 만들 수 있습니다(오프라인 엔진 사용).
 

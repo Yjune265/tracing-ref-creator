@@ -11,6 +11,7 @@
     "server": "node server/index.mjs",
     "start": "npm run build && node server/index.mjs",
     "typecheck": "tsc --noEmit",
+    "build:single": "npm run build && node scripts/build-single.mjs",
     "test:e2e": "node tests/interaction.mjs"
   },
   "dependencies": {

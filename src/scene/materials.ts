@@ -1,4 +1,5 @@
 import {
+  BackSide,
   Color,
   DoubleSide,
   Material,
@@ -6,6 +7,24 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
 } from 'three';
+
+/**
+ * Line-art outlines are an inverted hull: the same geometry drawn back-faces
+ * only, pushed out along its normals so it peeks past the silhouette. The push
+ * happens in the vertex shader, which keeps the line an even width instead of
+ * ballooning long capsules the way a scale factor would.
+ */
+const OUTLINE_WIDTH = 0.02;
+function makeOutlineMaterial(): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({ color: 0x11151b, side: BackSide });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>\n\ttransformed += normalize(normal) * ${OUTLINE_WIDTH.toFixed(3)};`,
+    );
+  };
+  return material;
+}
 
 export type RenderStyle = 'clay' | 'silhouette' | 'line' | 'xray';
 export type MeshRole = 'body' | 'joint' | 'prop' | 'outline';
@@ -63,7 +82,7 @@ class MaterialLibrary {
 
   private readonly tinted = new Map<string, MeshStandardMaterial>();
 
-  readonly outline = new MeshBasicMaterial({ color: 0x11151b, side: 1 /* BackSide */ });
+  readonly outline = makeOutlineMaterial();
   readonly handle = new MeshBasicMaterial({ color: 0xffb454, transparent: true, opacity: 0.55, depthTest: false });
   readonly handleHover = new MeshBasicMaterial({ color: 0x62b6ff, transparent: true, opacity: 0.95, depthTest: false });
   readonly handleActive = new MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 1, depthTest: false });

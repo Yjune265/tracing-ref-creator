@@ -213,10 +213,34 @@ qs('#btn-export').addEventListener('click', () => {
     hide: () => editor.setOverlaysVisible(false),
     restore: () => editor.setOverlaysVisible(true),
   });
-  const link = el('a', { href: url });
-  link.download = `pose-reference-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+  const name = `pose-reference-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+  const link = el('a', { href: url, title: name });
+  link.download = name;
   link.click();
+
+  // Embedded previews (an iframe, a sandboxed viewer) block downloads the page
+  // starts itself, so show the image instead — it can be saved from there.
+  if (window.self !== window.top) showImageFallback(url, name);
 });
+
+function showImageFallback(url: string, name: string): void {
+  const image = el('img', { src: url, alt: name });
+  image.style.cssText = 'max-width:100%;max-height:62vh;border-radius:8px;background:#fff';
+  const close = el('button', { class: 'primary', text: '닫기' });
+  const card = el('div', { class: 'modal-card' }, [
+    el('h3', { text: 'PNG 저장' }),
+    el('p', { class: 'sub', text: '미리보기에서는 자동 다운로드가 차단됩니다. 아래 이미지를 우클릭(모바일에서는 길게 눌러) 저장하세요.' }),
+    image,
+    close,
+  ]);
+  const modal = el('div', { class: 'modal' }, [card]);
+  const dismiss = () => modal.remove();
+  close.addEventListener('click', dismiss);
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal) dismiss();
+  });
+  document.body.append(modal);
+}
 
 // ---- view options ---------------------------------------------------------
 qs<HTMLSelectElement>('#render-style').addEventListener('change', (event) => {
