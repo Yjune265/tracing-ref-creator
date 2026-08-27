@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Tracing Reference Creator — 자연어 3D 포즈 레퍼런스</title>
+    <meta name="description" content="포즈를 자연어로 설명하면 3D 인체·사물·동물 레퍼런스를 만들어 주는 트레이싱용 도구." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%A7%8D%3C/text%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">◒</span>
+          <span class="brand-text">Tracing Ref<em>Creator</em></span>
+        </div>
+
+        <div class="tool-group" role="group" aria-label="조작 모드">
+          <button class="tool" data-mode="orbit" title="카메라 회전 / 줌 (마우스 좌드래그·휠)">
+            <span class="ico">◎</span><span class="lbl">카메라</span>
+          </button>
+          <button class="tool" data-mode="pose" title="관절 드래그로 포즈 잡기">
+            <span class="ico">⦿</span><span class="lbl">포즈</span>
+          </button>
+          <button class="tool" data-mode="translate" title="선택한 대상 이동">
+            <span class="ico">✥</span><span class="lbl">이동</span>
+          </button>
+          <button class="tool" data-mode="rotate" title="선택한 대상/관절 회전">
+            <span class="ico">⟳</span><span class="lbl">회전</span>
+          </button>
+          <button class="tool" data-mode="scale" title="선택한 사물 크기 조절">
+            <span class="ico">⤢</span><span class="lbl">크기</span>
+          </button>
+        </div>
+
+        <div class="tool-group" role="group" aria-label="카메라 프리셋">
+          <button class="chip" data-view="front">정면</button>
+          <button class="chip" data-view="three-quarter">3/4</button>
+          <button class="chip" data-view="side">측면</button>
+          <button class="chip" data-view="back">후면</button>
+          <button class="chip" data-view="top">위</button>
+          <button class="chip" data-view="low">로우앵글</button>
+        </div>
+
+        <div class="spacer"></div>
+
+        <div class="tool-group" role="group" aria-label="출력">
+          <button class="chip" id="btn-undo" title="되돌리기 (Ctrl+Z)">↺ 되돌리기</button>
+          <button class="chip" id="btn-export" title="PNG로 저장 (트레이싱용)">⬇ PNG 저장</button>
+          <button class="chip" id="btn-help" title="단축키 도움말">?</button>
+        </div>
+      </header>
+
+      <aside class="panel panel-left">
+        <section class="block">
+          <h2>포즈 설명 <small>자연어</small></h2>
+          <textarea id="prompt" rows="4" placeholder="예) 의자에 앉아 왼손으로 턱을 괴고 생각하는 여자, 옆에 강아지"></textarea>
+          <div class="row">
+            <button id="btn-generate" class="primary">3D로 생성</button>
+            <button id="btn-add" class="ghost" title="현재 장면에 덧붙이기">＋ 추가</button>
+          </div>
+          <div class="engine-line">
+            <span id="engine-dot" class="dot"></span>
+            <span id="engine-label">엔진 확인 중…</span>
+          </div>
+          <div id="parse-note" class="note"></div>
+          <div class="examples" id="examples"></div>
+        </section>
+
+        <section class="block">
+          <h2>화면 <small>트레이싱</small></h2>
+          <label class="field">
+            <span>렌더 스타일</span>
+            <select id="render-style">
+              <option value="clay">클레이 (기본)</option>
+              <option value="silhouette">실루엣</option>
+              <option value="line">라인 아트</option>
+              <option value="xray">반투명</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>카메라</span>
+            <select id="projection">
+              <option value="perspective">원근 (Perspective)</option>
+              <option value="orthographic">정사영 (Ortho)</option>
+            </select>
+          </label>
+          <label class="field range">
+            <span>화각 <i id="fov-val">40°</i></span>
+            <input type="range" id="fov" min="14" max="80" value="40" />
+          </label>
+          <label class="field range">
+            <span>조명 방향 <i id="light-val">-35°</i></span>
+            <input type="range" id="light-azimuth" min="-180" max="180" value="-35" />
+          </label>
+          <div class="toggles">
+            <label><input type="checkbox" id="opt-grid" checked /> 바닥 그리드</label>
+            <label><input type="checkbox" id="opt-shadow" checked /> 그림자</label>
+            <label><input type="checkbox" id="opt-guides" /> 구도 가이드</label>
+            <label><input type="checkbox" id="opt-joints" checked /> 관절 핸들</label>
+            <label><input type="checkbox" id="opt-transparent" /> 배경 투명 저장</label>
+            <label><input type="checkbox" id="opt-limits" checked /> 관절 가동범위 제한</label>
+          </div>
+        </section>
+      </aside>
+
+      <main class="stage" id="stage">
+        <canvas id="viewport"></canvas>
+        <svg class="guides" id="guides" aria-hidden="true"></svg>
+        <div class="hint" id="hint">좌드래그 회전 · 휠 줌 · 우드래그 이동</div>
+        <div class="stage-badge" id="stage-badge"></div>
+      </main>
+
+      <aside class="panel panel-right">
+        <section class="block">
+          <h2>장면 <small id="entity-count"></small></h2>
+          <ul class="outliner" id="outliner"></ul>
+          <div class="row">
+            <button class="ghost" id="btn-duplicate">복제</button>
+            <button class="ghost" id="btn-delete">삭제</button>
+            <button class="ghost" id="btn-clear">전체 비우기</button>
+          </div>
+        </section>
+
+        <section class="block" id="inspector">
+          <h2>속성 <small id="inspector-name">선택 없음</small></h2>
+          <div id="inspector-body" class="inspector-body">
+            <p class="empty">장면에서 대상을 선택하세요.</p>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <div class="modal" id="help-modal" hidden>
+      <div class="modal-card">
+        <h3>사용법</h3>
+        <ul>
+          <li><b>카메라</b> — 좌드래그: 회전 / 휠: 줌 / 우드래그(또는 Shift+드래그): 팬</li>
+          <li><b>포즈</b> — 관절(구슬)을 잡고 드래그하면 IK로 팔·다리가 따라옵니다. 관절을 클릭한 뒤 <b>R</b> 키를 누르면 회전 기즈모로 각도를 직접 돌릴 수 있습니다.</li>
+          <li><b>사물</b> — 클릭해서 선택하고 이동/회전/크기 기즈모로 배치합니다.</li>
+          <li><b>단축키</b> — <b>Q</b> 카메라, <b>W</b> 이동, <b>E</b> 회전, <b>R</b> 크기, <b>A</b> 포즈, <b>F</b> 선택 대상 프레이밍, <b>Del</b> 삭제, <b>Ctrl+Z</b> 되돌리기, <b>Space</b> 프롬프트 포커스</li>
+          <li><b>트레이싱</b> — 실루엣/라인 아트 + 정사영 카메라 + 배경 투명 PNG 저장을 함께 쓰면 바로 밑그림으로 쓸 수 있습니다.</li>
+        </ul>
+        <button class="primary" id="help-close">닫기</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
