@@ -4,7 +4,7 @@ import { Editor, type EditorMode } from './scene/Editor';
 import { materials, type RenderStyle } from './scene/materials';
 import { renderInspector } from './ui/inspector';
 import { el, qs } from './ui/dom';
-import { checkEngine, generateScene, type EngineStatus } from './ai/client';
+import { checkEngine, generateScene, refineScene, type EngineStatus, type RenderView } from './ai/client';
 import { parseDescription } from './nlp/localEngine';
 import { emptyScene, makeId, type SceneSpec } from './types';
 
@@ -115,6 +115,15 @@ async function generate(mode: 'replace' | 'add'): Promise<void> {
       document.createTextNode(scene.notes ? ` — ${scene.notes}` : ''),
       ...(error ? [el('br'), document.createTextNode(`AI 호출 실패로 내장 엔진 사용: ${error}`)] : []),
     );
+
+    if (source === 'claude' && qs<HTMLInputElement>('#opt-refine').checked) {
+      engineLabel.textContent = 'AI가 결과를 보고 다듬는 중…';
+      const refined = await refineScene(text, editor.toSceneSpec(), captureViews());
+      if (refined) {
+        editor.loadScene(refined, 'replace');
+        parseNote.append(el('br'), document.createTextNode(`2차 보정 완료 — ${refined.notes ?? ''}`));
+      }
+    }
   } catch (err) {
     parseNote.textContent = `생성 실패: ${err instanceof Error ? err.message : String(err)}`;
   } finally {
@@ -123,6 +132,19 @@ async function generate(mode: 'replace' | 'add'): Promise<void> {
     qs<HTMLButtonElement>('#btn-generate').disabled = false;
     updateEngineLabel();
   }
+}
+
+/** Renders the scene from two angles so the AI can check its own work. */
+function captureViews(): RenderView[] {
+  const box = editor.boundsOf(null);
+  if (box.isEmpty()) return [];
+  editor.setOverlaysVisible(false);
+  const views: RenderView[] = [
+    { label: '정면 (front view)', dataUrl: viewport.captureView(viewport.frameSpecFor(box, 0, 4)) },
+    { label: '3/4 측면 (three-quarter view)', dataUrl: viewport.captureView(viewport.frameSpecFor(box, 45, 10)) },
+  ];
+  editor.setOverlaysVisible(true);
+  return views;
 }
 
 /** Keeps added entities from landing on top of what is already there. */
@@ -138,6 +160,9 @@ function offsetScene(scene: SceneSpec, existing: number): void {
 
 function updateEngineLabel(): void {
   const status = engineStatusCache;
+  const refineBox = qs<HTMLInputElement>('#opt-refine');
+  refineBox.disabled = !status.refine;
+  refineBox.parentElement?.classList.toggle('disabled', !status.refine);
   engineDot.className = `dot ${status.remote ? 'on' : 'local'}`;
   engineLabel.textContent = status.remote
     ? `Claude 엔진 연결됨 (${status.model ?? 'claude'})`

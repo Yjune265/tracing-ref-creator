@@ -306,6 +306,48 @@ export class Viewport {
     return { x: (v.x * 0.5 + 0.5), y: (-v.y * 0.5 + 0.5) };
   }
 
+  /** Camera that frames `box` from the given angle. */
+  frameSpecFor(box: Box3, azimuth: number, elevation: number): CameraSpec {
+    const sphere = box.getBoundingSphere(new Sphere());
+    const distance = (Math.max(sphere.radius, 0.3) * 1.25) / Math.tan((this.perspective.fov * D) / 2);
+    return {
+      azimuth,
+      elevation,
+      distance,
+      target: [sphere.center.x, sphere.center.y, sphere.center.z],
+      fit: false,
+    };
+  }
+
+  /**
+   * Renders one square frame from an arbitrary camera without disturbing the
+   * user's view — used to show the AI what it just built.
+   */
+  captureView(spec: CameraSpec, size = 768): string {
+    const saved = this.getCameraSpec();
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const gridWas = this.grid.visible;
+
+    this.grid.visible = false;
+    this.applyCameraSpec({ ...spec, fit: false });
+    this.perspective.aspect = 1;
+    this.perspective.updateProjectionMatrix();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(size, size, false);
+    this.renderer.render(this.scene, this.camera);
+    const url = this.canvas.toDataURL('image/jpeg', 0.85);
+
+    this.grid.visible = gridWas;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(w, h, false);
+    this.perspective.aspect = w / Math.max(h, 1);
+    this.perspective.updateProjectionMatrix();
+    this.applyCameraSpec(saved);
+    this.invalidate();
+    return url;
+  }
+
   /**
    * Renders one clean frame (no grid, no handles) and returns it as a PNG data
    * URL — the artist's actual output.

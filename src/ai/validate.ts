@@ -14,6 +14,7 @@ import {
 } from '../types';
 import { BONE_BY_NAME } from '../rig/bones';
 import { POSE_BY_ID } from '../rig/poses';
+import { HAND_POSE_BY_ID } from '../rig/handPoses';
 import { ANIMAL_POSE_BY_ID, SPECIES, animalBones } from '../rig/animals';
 import { PROP_LABELS, PROP_SIZES } from '../props/props';
 
@@ -98,10 +99,14 @@ export function sanitizeScene(input: unknown, fallbackTitle = ''): SceneSpec {
       continue;
     }
 
+    const handsRaw = e.hands as { R?: unknown; L?: unknown } | undefined;
+    const handOf = (v: unknown): string | undefined =>
+      typeof v === 'string' && HAND_POSE_BY_ID[v] ? v : undefined;
     const human: HumanEntity = {
       ...base,
       name: base.name || '인물',
       kind: 'human',
+      hands: handsRaw ? { R: handOf(handsRaw.R), L: handOf(handsRaw.L) } : undefined,
       build: BUILDS.includes(e.build as HumanBuild) ? (e.build as HumanBuild) : undefined,
       pose: typeof e.pose === 'string' && POSE_BY_ID[e.pose] ? e.pose : undefined,
       joints: sanitizeJoints(e.joints, (n) => Boolean(BONE_BY_NAME[n])),

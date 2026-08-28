@@ -68,6 +68,8 @@ export class Editor {
   selectedBone: BoneSelection | null = null;
   showHandles = true;
   limitsEnabled = true;
+  /** Which hand's finger handles are currently exposed, if any. */
+  fingerSide: 'R' | 'L' | null = null;
 
   onSceneChanged?: () => void;
   onSelectionChanged?: () => void;
@@ -468,6 +470,21 @@ export class Editor {
       camera: this.viewport.getCameraSpec(),
       entities,
     };
+  }
+
+  /** Shows one hand's finger handles and opens its editor in the inspector. */
+  setFingerEditing(side: 'R' | 'L' | null): void {
+    this.fingerSide = side;
+    for (const view of this.views.values()) view.figure?.setFingerHandles(side);
+    this.onSelectionChanged?.();
+    this.viewport.invalidate();
+  }
+
+  /** Re-reads the current state into the panels. */
+  refresh(): void {
+    this.onJointChanged?.();
+    this.onSceneChanged?.();
+    this.viewport.invalidate();
   }
 
   setLimitsEnabled(on: boolean): void {

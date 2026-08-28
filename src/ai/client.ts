@@ -5,8 +5,15 @@ import { sanitizeScene } from './validate';
 export interface EngineStatus {
   /** True when the Claude backend is reachable and configured. */
   remote: boolean;
+  /** True when the backend can also run the look-at-the-render pass. */
+  refine?: boolean;
   model?: string;
   reason?: string;
+}
+
+export interface RenderView {
+  label: string;
+  dataUrl: string;
 }
 
 export interface GenerateResult {
@@ -21,8 +28,8 @@ export async function checkEngine(): Promise<EngineStatus> {
   try {
     const res = await fetch('/api/health', { method: 'GET' });
     if (!res.ok) throw new Error(`status ${res.status}`);
-    const data = (await res.json()) as { ok?: boolean; model?: string; reason?: string };
-    status = { remote: Boolean(data.ok), model: data.model, reason: data.reason };
+    const data = (await res.json()) as { ok?: boolean; refine?: boolean; model?: string; reason?: string };
+    status = { remote: Boolean(data.ok), refine: Boolean(data.refine), model: data.model, reason: data.reason };
   } catch (err) {
     status = { remote: false, reason: err instanceof Error ? err.message : 'offline' };
   }
@@ -31,6 +38,33 @@ export async function checkEngine(): Promise<EngineStatus> {
 
 export function engineStatus(): EngineStatus {
   return status;
+}
+
+/**
+ * Second pass: shows Claude renders of the scene it just produced so it can
+ * correct what it could not see when writing the angles blind. Returns null
+ * when the pass is unavailable or fails — the first-pass scene stands.
+ */
+export async function refineScene(
+  prompt: string,
+  scene: SceneSpec,
+  images: RenderView[],
+): Promise<SceneSpec | null> {
+  if (!status.remote || !status.refine || !images.length) return null;
+  try {
+    const res = await fetch('/api/pose/refine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, scene, images }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { scene?: unknown; error?: string };
+    if (data.error || !data.scene) return null;
+    const refined = sanitizeScene(data.scene, scene.title ?? '');
+    return refined.entities.length ? refined : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

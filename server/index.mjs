@@ -14,7 +14,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SCENE_TOOL, SYSTEM_PROMPT, toSceneSpec } from './schema.mjs';
+import { REFINE_PROMPT, SCENE_TOOL, SYSTEM_PROMPT, toSceneSpec } from './schema.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(HERE, '..', 'dist');
@@ -60,7 +60,7 @@ function json(res, status, body) {
   res.end(payload);
 }
 
-async function readBody(req, limit = 64 * 1024) {
+async function readBody(req, limit = 12 * 1024 * 1024) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -69,6 +69,79 @@ async function readBody(req, limit = 64 * 1024) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Shared call: one tool-use request that must come back as a scene. */
+async function callClaude(client, { system, content }) {
+  const response = await client.messages.create({
+    model: MODEL,
+    max_tokens: 16000,
+    system,
+    output_config: { effort: EFFORT },
+    tools: [SCENE_TOOL],
+    tool_choice: { type: 'tool', name: SCENE_TOOL.name },
+    messages: [{ role: 'user', content }],
+  });
+  const call = response.content.find((b) => b.type === 'tool_use' && b.name === SCENE_TOOL.name);
+  if (!call) {
+    const reason = response.stop_reason === 'refusal' ? '요청이 거부되었습니다' : '장면을 만들지 못했습니다';
+    const error = new Error(reason);
+    error.status = 502;
+    throw error;
+  }
+  // Tool inputs are already parsed objects; never string-match the raw JSON.
+  return { scene: toSceneSpec(call.input), model: response.model };
+}
+
+/** Renders sent by the browser, as data URLs, become image blocks. */
+function imageBlocks(images) {
+  const blocks = [];
+  for (const image of Array.isArray(images) ? images.slice(0, 3) : []) {
+    const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(image?.dataUrl ?? ''));
+    if (!match) continue;
+    if (image.label) blocks.push({ type: 'text', text: String(image.label).slice(0, 80) });
+    blocks.push({
+      type: 'image',
+      source: { type: 'base64', media_type: `image/${match[1]}`, data: match[2] },
+    });
+  }
+  return blocks;
+}
+
+async function handleRefine(req, res) {
+  let payload;
+  try {
+    payload = JSON.parse((await readBody(req)) || '{}');
+  } catch (err) {
+    return json(res, 400, { error: err.message });
+  }
+  const prompt = String(payload.prompt ?? '').slice(0, 2000).trim();
+  const images = imageBlocks(payload.images);
+  if (!prompt || !images.length) return json(res, 400, { error: '설명이나 렌더 이미지가 없습니다' });
+
+  const client = await getClient();
+  if (!client) return json(res, 503, { error: 'ANTHROPIC_API_KEY가 설정되지 않았습니다' });
+
+  try {
+    const result = await callClaude(client, {
+      system: REFINE_PROMPT,
+      content: [
+        { type: 'text', text: `요청: ${prompt}` },
+        ...images,
+        {
+          type: 'text',
+          text: `현재 장면(JSON):\n${JSON.stringify(payload.scene ?? {}).slice(0, 40000)}`,
+        },
+      ],
+    });
+    return json(res, 200, result);
+  } catch (err) {
+    const status = typeof err?.status === 'number' ? err.status : 500;
+    console.error('[refine] request failed:', err?.message ?? err);
+    return json(res, status >= 400 && status < 600 ? status : 500, {
+      error: err?.message ?? 'Claude 호출에 실패했습니다',
+    });
+  }
 }
 
 async function handlePose(req, res) {
@@ -85,23 +158,11 @@ async function handlePose(req, res) {
   if (!client) return json(res, 503, { error: 'ANTHROPIC_API_KEY가 설정되지 않았습니다' });
 
   try {
-    const response = await client.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
+    const result = await callClaude(client, {
       system: SYSTEM_PROMPT,
-      output_config: { effort: EFFORT },
-      tools: [SCENE_TOOL],
-      tool_choice: { type: 'tool', name: SCENE_TOOL.name },
-      messages: [{ role: 'user', content: prompt }],
+      content: [{ type: 'text', text: prompt }],
     });
-
-    const call = response.content.find((block) => block.type === 'tool_use' && block.name === SCENE_TOOL.name);
-    if (!call) {
-      const refusal = response.stop_reason === 'refusal' ? '요청이 거부되었습니다' : '장면을 만들지 못했습니다';
-      return json(res, 502, { error: refusal });
-    }
-    // Tool inputs are already parsed objects; never string-match the raw JSON.
-    return json(res, 200, { scene: toSceneSpec(call.input), model: response.model });
+    return json(res, 200, result);
   } catch (err) {
     const status = typeof err?.status === 'number' ? err.status : 500;
     console.error('[pose] request failed:', err?.message ?? err);
@@ -146,6 +207,7 @@ const server = createServer((req, res) => {
   if (path === '/api/health') {
     return json(res, 200, {
       ok: HAS_KEY,
+      refine: HAS_KEY,
       model: HAS_KEY ? MODEL : undefined,
       reason: HAS_KEY ? undefined : 'ANTHROPIC_API_KEY가 설정되지 않았습니다',
     });
@@ -153,6 +215,10 @@ const server = createServer((req, res) => {
   if (path === '/api/pose') {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST만 지원합니다' });
     return handlePose(req, res);
+  }
+  if (path === '/api/pose/refine') {
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST만 지원합니다' });
+    return handleRefine(req, res);
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'GET만 지원합니다' });
   return serveStatic(req, res);

@@ -13,6 +13,7 @@ import {
   type Vec3,
 } from '../types';
 import { POSES, type PoseDef } from '../rig/poses';
+import { HAND_POSES } from '../rig/handPoses';
 import { ANIMAL_POSES, SPECIES, type AnimalPose } from '../rig/animals';
 import { PROP_GRIP, PROP_SIZES, PROP_LABELS } from '../props/props';
 import {
@@ -25,6 +26,7 @@ import {
   HELD_SHAPES,
   HUMAN_WORDS,
   INTENSITY_WORDS,
+  LEG_WORDS,
   PROP_WORDS,
   detectCount,
   hasWord,
@@ -230,6 +232,17 @@ export function parseDescription(text: string): SceneSpec {
   };
 }
 
+/** "주먹을 쥔", "브이", "손을 편" → an explicit hand shape. */
+function readHands(clause: string): { R?: string; L?: string } | undefined {
+  for (const hand of HAND_POSES) {
+    if (!matchAny(clause, hand.keywords)) continue;
+    if (/왼손|left hand/.test(clause)) return { L: hand.id };
+    if (/오른손|right hand/.test(clause)) return { R: hand.id };
+    return { R: hand.id, L: hand.id };
+  }
+  return undefined;
+}
+
 function makeHuman(
   clause: string,
   match: PoseMatch,
@@ -248,6 +261,11 @@ function makeHuman(
   }
 
   for (const mod of HEAD_WORDS) {
+    if (!matchAny(clause, mod.words)) continue;
+    for (const [bone, angles] of Object.entries(mod.joints)) joints[bone] = angles as Vec3;
+  }
+
+  for (const mod of LEG_WORDS) {
     if (!matchAny(clause, mod.words)) continue;
     for (const [bone, angles] of Object.entries(mod.joints)) joints[bone] = angles as Vec3;
   }
@@ -272,6 +290,7 @@ function makeHuman(
     id: makeId('hu'),
     name: matchAny(clause, HUMAN_WORDS) ?? '인물',
     build,
+    hands: readHands(clause),
     pose: pose?.id,
     // `joints` already carries the merged result; `pose` is only a label here.
     joints,

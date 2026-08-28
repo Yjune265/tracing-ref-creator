@@ -16,6 +16,10 @@ export const HUMAN_BONES = [
   'thighL', 'shinL', 'footL',
 ];
 
+/** Finger bones exist too, but hands are normally posed with a preset. */
+export const FINGER_BONES = '<finger><side><1-3>, e.g. indexR1, thumbL3 — thumb, index, middle, ring, pinky';
+export const HAND_POSES = ['relaxed', 'open', 'fist', 'grip', 'point', 'peace', 'pinch', 'thumbsup'];
+
 export const HUMAN_POSES = [
   'standing', 'contrapposto', 'tpose', 'apose', 'sitting_chair', 'sitting_cross',
   'sitting_ground', 'kneeling', 'kneel_one', 'crouch', 'lying_back', 'lying_front',
@@ -127,10 +131,21 @@ export const SCENE_TOOL = {
               type: 'string',
               description: 'For a held prop: the bone holding it, usually handR or handL. Empty string otherwise.',
             },
+            handR: {
+              type: 'string',
+              enum: ['', ...HAND_POSES],
+              description: 'Right hand shape. Empty string keeps the pose default.',
+            },
+            handL: {
+              type: 'string',
+              enum: ['', ...HAND_POSES],
+              description: 'Left hand shape. Empty string keeps the pose default.',
+            },
           },
           required: [
             'id', 'kind', 'name', 'position', 'rotation', 'scale', 'build', 'species',
             'shape', 'size', 'pose', 'joints', 'attachToEntityId', 'attachToBone',
+            'handR', 'handL',
           ],
           additionalProperties: false,
         },
@@ -158,11 +173,24 @@ All angles are degrees, anatomical, and relative to the rest pose (standing, arm
 - Bones: ${HUMAN_BONES.join(', ')}.
 - Ranges are clamped to what a body can do, so stay roughly inside them: shoulder x -95..175 z -35..175, elbow x 0..150, hip x -35..130 z -35..80, knee x -155..0, ankle x -45..40, spine/chest x -25..40 y ±35 z ±25, neck/head x -40..45 y ±70 z ±35.
 
+# Hands
+Each hand has five fingers of three joints (indexR1..3, thumbL1..3, ...), but
+normally you set a hand *shape* instead: ${HAND_POSES.join(', ')}. Pick the one the
+action implies — a fist for a punch or a run, grip for anything held, point for
+pointing, open for waving or pushing, relaxed otherwise. Only write individual
+finger joints for a gesture no preset covers.
+
 # How to build a pose
 1. Pick the closest library pose for each figure — it is a good, checked starting point.
 2. Add joint overrides only for what the description asks that the library pose does not already do (a raised arm, a turned head, a specific gesture). A handful of well-chosen overrides beats a full skeleton of guesses.
 3. Only when nothing in the library fits, leave pose empty and author every relevant joint yourself. Work from big to small: hips and spine first, then limbs, then hands and head.
 4. Keep contact believable: if the description has the figure leaning on, sitting on or holding something, add that prop and place it where the body actually meets it.
+5. Make the pose *read*. A pose built from one joint at a time looks like a shop dummy; a pose an artist wants to draw has:
+   - counter-rotation — when the right leg leads, the hips turn one way (hips y) and the chest the other (chest y), and the opposite arm swings forward;
+   - weight on one leg for anything standing: tilt the hips (hips z), bend the free knee, let the shoulders answer the hip tilt;
+   - a head that looks where the action goes;
+   - asymmetry. Identical left and right values read as dead unless the pose is deliberately symmetric (a T-pose, a formal bow).
+   Amplitudes matter: a walking stride is ~30° of hip flexion each way, a run is ~60° with the knee folded past 90°, a real throw or punch turns the chest 30°.
 
 # Scene rules
 - Multiple figures: space them ~1.1 m apart in x and turn them toward each other when the description implies interaction.
@@ -171,6 +199,34 @@ All angles are degrees, anatomical, and relative to the rest pose (standing, arm
 - Camera: read framing words. "위에서/from above" → elevation ~50, "로우앵글/from below" → ~-25, "옆에서/side" → azimuth 90, "뒤에서/from behind" → 180, "클로즈업" → distance ~1.3 with target near the head [0,1.55,0], "상반신" → ~2.3, "전신" → ~3.9. Otherwise use a readable three-quarter view: azimuth ~20, elevation ~7, distance ~3.7.
 - Fill every required field. Use "" for text fields that do not apply and [0,0,0] for size when the shape default is fine.
 - Write notes in the language the user wrote in.`;
+
+/**
+ * Second pass: the model looks at renders of the scene it just built and
+ * corrects it. Authoring joint angles blind is the weakest part of the first
+ * pass — seeing the result fixes limbs that ended up inside the body, hands
+ * that missed what they were reaching for, and poses that simply do not read.
+ */
+export const REFINE_PROMPT = `${SYSTEM_PROMPT}
+
+# This turn
+The images are renders of the scene you just produced, from the front and from
+a three-quarter view. Compare them against the request and against how a body
+actually works, then return the corrected scene through emit_scene.
+
+Look for, in this order:
+1. Does the pose match what was asked? If the request says the hand is on the
+   chin and the hand is out in the air, fix the arm.
+2. Impossible or ugly anatomy: limbs passing through the torso, a knee bent the
+   wrong way, feet floating above or sunk into the floor, arms pinned flat to
+   the sides when the pose calls for them to be free.
+3. Contact: a figure sitting on a chair should have its weight on the seat, a
+   held object should be at the hand, a hand pressed on a surface should touch it.
+4. Does it read as a drawing? Add the counter-rotation, weight shift and head
+   direction the pose needs.
+
+Return the whole scene, not just the parts you changed, and keep everything that
+was already right exactly as it was. If the render already matches the request,
+return it unchanged.`;
 
 /** Converts the tool payload into the app's scene shape. */
 export function toSceneSpec(input) {
@@ -191,6 +247,9 @@ export function toSceneSpec(input) {
       pose: e.pose || undefined,
     };
     if (e.kind === 'animal') return { ...base, species: e.species || 'generic' };
+    if (e.kind === 'human' && (e.handR || e.handL)) {
+      base.hands = { R: e.handR || undefined, L: e.handL || undefined };
+    }
     if (e.kind === 'prop') {
       const size = Array.isArray(e.size) && e.size.some((n) => n > 0) ? e.size : undefined;
       return {

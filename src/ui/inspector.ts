@@ -1,5 +1,6 @@
 import type { Editor, EntityView } from '../scene/Editor';
-import { BONE_BY_NAME, HUMAN_GROUPS } from '../rig/bones';
+import { BONE_BY_NAME, fingerGroups, HUMAN_GROUPS } from '../rig/bones';
+import { HAND_POSES } from '../rig/handPoses';
 import { POSES } from '../rig/poses';
 import { SPECIES, animalPosesFor } from '../rig/animals';
 import { PROP_GRIP, PROP_LABELS, PROP_SIZES } from '../props/props';
@@ -114,25 +115,69 @@ function renderHuman(host: HTMLElement, editor: Editor, view: EntityView): void 
   const rig = view.figure;
   if (!rig) return;
 
+  // ---- hands -----------------------------------------------------------
+  host.append(el('p', { class: 'sub', text: '손 모양' }));
+  const handOptions = HAND_POSES.map((p) => ({ value: p.id, label: p.label }));
+  for (const side of ['R', 'L'] as const) {
+    host.append(
+      selectField(side === 'R' ? '오른손' : '왼손', handOptions, rig.hands[side], (value) => {
+        editor.pushUndo();
+        rig.applyHandPose(side, value);
+        editor.refresh();
+      }),
+    );
+  }
+  const fingerSide = editor.fingerSide;
+  host.append(
+    buttonRow([
+      {
+        label: fingerSide === 'R' ? '오른손 손가락 닫기' : '오른손 손가락 편집',
+        onClick: () => editor.setFingerEditing(fingerSide === 'R' ? null : 'R'),
+      },
+      {
+        label: fingerSide === 'L' ? '왼손 손가락 닫기' : '왼손 손가락 편집',
+        onClick: () => editor.setFingerEditing(fingerSide === 'L' ? null : 'L'),
+      },
+    ]),
+  );
+
+  if (fingerSide) {
+    host.append(el('p', { class: 'sub', text: `${fingerSide === 'R' ? '오른' : '왼'}손 손가락` }));
+    const fingers = el('div', { class: 'joint-list' });
+    for (const group of fingerGroups(fingerSide)) {
+      fingers.append(el('p', { class: 'sub', text: group.label }));
+      for (const bone of group.bones) appendJointRow(fingers, editor, rig, spec.id, bone);
+    }
+    host.append(fingers);
+  }
+
   host.append(el('p', { class: 'sub', text: '관절 (클릭해서 선택 · 뷰포트에서 드래그)' }));
   const list = el('div', { class: 'joint-list' });
   for (const group of HUMAN_GROUPS) {
     list.append(el('p', { class: 'sub', text: group.label }));
-    for (const bone of group.bones) {
-      const def = BONE_BY_NAME[bone];
-      const angles = rig.getJoint(bone);
-      const active = editor.selectedBone?.bone === bone;
-      const row = el('div', { class: `joint-row${active ? ' selected' : ''}` }, [
-        el('span', { text: def.label }),
-        el('span', { class: 'angles', text: angles.map((a) => Math.round(a)).join(' / ') }),
-      ]);
-      row.addEventListener('click', () => editor.select(spec.id, { bone, kind: 'joint' }));
-      list.append(row);
-
-      if (active) list.append(jointAxes(editor, bone, angles));
-    }
+    for (const bone of group.bones) appendJointRow(list, editor, rig, spec.id, bone);
   }
   host.append(list);
+}
+
+/** One clickable joint row, plus its three axis sliders when selected. */
+function appendJointRow(
+  host: HTMLElement,
+  editor: Editor,
+  rig: { getJoint: (bone: string) => Vec3 },
+  entityId: string,
+  bone: string,
+): void {
+  const def = BONE_BY_NAME[bone] ?? editor.selected?.animal?.byName[bone];
+  const angles = rig.getJoint(bone);
+  const active = editor.selectedBone?.bone === bone;
+  const row = el('div', { class: `joint-row${active ? ' selected' : ''}` }, [
+    el('span', { text: def?.label ?? bone }),
+    el('span', { class: 'angles', text: angles.map((a) => Math.round(a)).join(' / ') }),
+  ]);
+  row.addEventListener('click', () => editor.select(entityId, { bone, kind: 'joint' }));
+  host.append(row);
+  if (active) host.append(jointAxes(editor, bone, angles));
 }
 
 function jointAxes(editor: Editor, bone: string, angles: Vec3): HTMLElement {

@@ -12,7 +12,8 @@
     "start": "npm run build && node server/index.mjs",
     "typecheck": "tsc --noEmit",
     "build:single": "npm run build && node scripts/build-single.mjs",
-    "test:e2e": "node tests/interaction.mjs"
+    "test:e2e": "node tests/interaction.mjs",
+    "pose:solve": "node tests/pose-solver.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.121.0",

@@ -40,6 +40,8 @@ export function matchAny(text: string, words: string[]): string | null {
 export const HUMAN_WORDS = [
   '사람', '인물', '인체', '남자', '여자', '남성', '여성', '소년', '소녀', '아이', '어린이', '아기',
   '캐릭터', '모델', '청년', '노인', '전사', '기사', '무사', '학생', '군인',
+  '할머니', '할아버지', '아저씨', '아줌마', '누나', '언니', '형', '오빠', '동생', '친구',
+  '선수', '댄서', '가수', '마법사', '닌자', '해적', '경찰', '의사', '요리사',
   'person', 'people', 'man', 'woman', 'human', 'figure', 'character', 'model',
   'boy', 'girl', 'child', 'kid', 'guy', 'lady', 'male', 'female', 'warrior', 'knight', 'soldier',
 ];
@@ -144,6 +146,17 @@ export const FACING_WORDS: { words: string[]; rotationY: number }[] = [
   { words: ['오른쪽을 보', '오른쪽으로', 'facing right', 'turned right'], rotationY: -60 },
 ];
 
+export const LEG_WORDS: { words: string[]; joints: Record<string, [number, number, number]> }[] = [
+  { words: ['다리를 꼬', '다리 꼬', 'crossed legs', 'legs crossed'],
+    joints: { thighR: [8, -22, -12], shinR: [-16, 0, 0], thighL: [4, 14, 6], shinL: [-10, 0, 0], footL: [-6, 0, 0] } },
+  { words: ['다리를 벌', '다리 벌', 'legs apart', 'wide stance'],
+    joints: { thighR: [0, -6, 20], thighL: [0, 6, 20], footR: [0, 0, -8], footL: [0, 0, -8] } },
+  { words: ['까치발', '발끝으로', 'tiptoe', 'on toes'],
+    joints: { footR: [-34, 0, 0], footL: [-34, 0, 0], thighR: [-4, 0, 2], thighL: [-4, 0, 2] } },
+  { words: ['무릎을 굽', '무릎 굽', 'knees bent'],
+    joints: { thighR: [26, 0, 8], shinR: [-42, 0, 0], footR: [14, 0, 0], thighL: [24, 0, 7], shinL: [-40, 0, 0], footL: [14, 0, 0] } },
+];
+
 export const HEAD_WORDS: { words: string[]; joints: Record<string, [number, number, number]> }[] = [
   { words: ['고개를 들', '위를 보', '하늘을 보', '올려다보', 'looking up', 'head up'], joints: { neck: [-18, 0, 0], head: [-22, 0, 0] } },
   { words: ['고개를 숙', '아래를 보', '내려다보', '땅을 보', 'looking down', 'head down'], joints: { neck: [16, 0, 0], head: [20, 0, 0] } },
@@ -159,4 +172,8 @@ export const ARM_WORDS: { words: string[]; side: 'R' | 'L' | 'both'; joints: Rec
   { words: ['허리에 손', '손을 허리', 'hands on hips', 'akimbo'], side: 'both', joints: { upperArm: [10, 0, 42], forearm: [86, 62, 0], hand: [-16, 0, 0] } },
   { words: ['주머니에 손', 'hands in pockets'], side: 'both', joints: { upperArm: [8, 0, 12], forearm: [34, 26, 0] } },
   { words: ['앞으로 뻗', '손을 내밀', 'reaching forward', 'arm forward'], side: 'both', joints: { upperArm: [82, 0, 8], forearm: [10, 0, 0] } },
+  { words: ['위로 뻗', '손을 뻗어 올', 'reaching up', 'arm overhead'], side: 'both', joints: { upperArm: [-8, 0, 162], forearm: [12, 0, 0] } },
+  { words: ['뒷짐', '손을 뒤로', 'hands behind back'], side: 'both', joints: { upperArm: [-24, 0, 6], forearm: [46, 40, 0], hand: [12, 0, 0] } },
+  { words: ['머리를 감싸', '머리를 짚', 'hands on head'], side: 'both', joints: { upperArm: [16, 0, 96], forearm: [124, 30, 0], hand: [-18, 0, 0] } },
+  { words: ['어깨동무', 'arm over shoulder'], side: 'R', joints: { upperArm: [10, 0, 82], forearm: [46, 20, 0] } },
 ];
