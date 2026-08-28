@@ -1,13 +1,15 @@
 # Tracing Reference Creator
 
 포즈를 **자연어로 설명하면 3D 인체·사물·동물 레퍼런스를 만들어 주는 트레이싱용 도구**입니다.
-만들어진 장면은 마우스로 카메라를 돌리고, 사물을 옮기고, 인체 관절을 구체관절 인형처럼
-직접 잡아 끌어서 원하는 포즈로 다듬을 수 있습니다. 완성되면 PNG로 저장해 그 위에
-바로 트레이싱하면 됩니다.
+인체는 관절마다 끊긴 덩어리가 아니라 **하나로 이어진 스킨드 메시**라, 어깨에서 허리로
+이어지는 굴곡과 손가락 하나하나까지 그대로 덧그릴 수 있습니다. 만들어진 장면은
+마우스로 카메라를 돌리고, 사물을 옮기고, 관절을 직접 잡아 끌어 다듬은 뒤 PNG로
+저장하면 됩니다.
 
 > *A browser tool that turns a Korean or English pose description into a posable
-> 3D reference — mannequin figures with ball joints and IK, animals, props,
-> orbit camera, and silhouette / line-art export for tracing.*
+> 3D reference: a procedurally generated skinned human body with fingers, IK
+> dragging, animals and props, an orbit camera, and silhouette / line-art PNG
+> export for tracing over.*
 
 ---
 
@@ -57,7 +59,8 @@ two people fighting, low angle
 
 | 종류 | 예 |
 | --- | --- |
-| 포즈 | 서 있기, 앉기, 무릎 꿇기, 눕기, 달리기, 점프, 펀치, 발차기, 기도, 인사, 춤, 비행 … (35종) |
+| 포즈 | 서 있기, 앉기, 무릎 꿇기, 눕기, 달리기, 점프, 펀치, 발차기, 기도, 인사, 춤, 비행, 책 읽기, 폰 보기, 경례, 활 쏘기, 물건 줍기, 벽에 기대기 … (49종) |
+| 손 모양 | 자연스럽게 · 편 손 · 주먹 · 쥐기 · 검지 가리키기 · 브이 · 집기 · 엄지 척 |
 | 겹치는 동작 | "**의자에 앉아** **턱을 괴고**" → 하체는 앉은 자세, 상체는 생각하는 자세로 합성 |
 | 사물 | 의자·책상·침대·계단·벽·상자·공·검·총·활·우산·기타·컵·책·가방 … (29종) |
 | 동물 | 개, 고양이, 늑대, 말, 사슴, 곰, 토끼, 새 |
@@ -73,14 +76,14 @@ two people fighting, low angle
 | 모드 | 하는 일 |
 | --- | --- |
 | **카메라** (Q) | 좌드래그 회전 · 휠 줌 · 우드래그 팬 |
-| **포즈** (A) | 관절 구슬을 잡고 끌면 IK가 팔·다리를 따라오게 합니다. 손목·발목을 끌면 팔꿈치와 어깨가 자연스럽게 접힙니다. |
+| **포즈** (A) | 관절 구슬을 잡고 끌면 IK가 팔·다리를 따라오게 합니다. 손목·발목을 끌면 팔꿈치와 어깨가 자연스럽게 접힙니다. 속성 패널에서 `손가락 편집`을 켜면 손가락 관절 핸들이 나타납니다. |
 | **이동** (W) / **회전** (E) / **크기** (R) | 선택한 사물을 기즈모로 배치. **관절을 먼저 클릭한 뒤 회전**을 켜면 그 관절만 회전합니다. |
 
 그 밖에 **F** 선택 대상 프레이밍, **Del** 삭제, **Ctrl+Z / Ctrl+Shift+Z** 되돌리기·다시하기,
 **Space** 프롬프트 입력창 포커스.
 
 오른쪽 속성 패널에서는 관절별로 **굽힘(X) · 비틀림(Y) · 벌림(Z)** 각도를 숫자로 조절하고,
-포즈 프리셋 적용, 좌우 대칭 복사, 포즈 초기화를 할 수 있습니다.
+포즈 프리셋 적용, 손 모양 선택, 손가락 개별 편집, 좌우 대칭 복사, 포즈 초기화를 할 수 있습니다.
 
 ### 3. 트레이싱용으로 뽑기
 
@@ -113,6 +116,21 @@ node scripts/build-single.mjs --body   # dist/standalone.body.html — 다른 �
 
 ---
 
+## AI 엔진 두 단계
+
+`ANTHROPIC_API_KEY`를 넣으면 두 단계로 동작합니다.
+
+1. **1차 생성** — 문장을 읽고 관절 각도를 직접 만들어 냅니다. 라이브러리 포즈를
+   고르고 필요한 관절만 덧씌우는 방식입니다.
+2. **2차 보정** — 만들어진 장면을 브라우저가 **정면·3/4 두 장으로 렌더해서 다시
+   Claude에게 보여 줍니다.** 모델이 자기 결과를 눈으로 보고 요청과 대조해
+   고칩니다. 각도를 눈 감고 쓰는 게 1차의 약점이라, 이 단계에서 "턱을 괴라고 했는데
+   손이 허공에 있다" 같은 문제가 잡힙니다. 왼쪽 패널의 `렌더를 보고 2차 보정`
+   체크박스로 끌 수 있습니다(API 호출 1회 추가).
+
+키가 없으면 내장 오프라인 엔진만 돌아갑니다. 사전 기반이라 아는 표현만 알아듣지만
+API 없이도 바로 쓸 수 있습니다.
+
 ## 관절 각도 규칙
 
 포즈 데이터는 전부 **도(degree) 단위의 해부학적 각도**이며, 기본 자세(차렷) 기준의 상대값입니다.
@@ -122,6 +140,9 @@ node scripts/build-single.mjs --body   # dist/standalone.body.html — 다른 �
 | `x` | **굽힘** — 양수면 뼈 끝이 몸 앞쪽으로 갑니다. 어깨 `x=90`은 팔을 앞으로 나란히, 고관절 `x=90`은 무릎을 수평까지 듭니다. |
 | `y` | **비틀림** — 뼈 자신의 축을 중심으로 한 회전. |
 | `z` | **벌림** — 양수면 팔·다리가 몸 중심에서 바깥으로 벌어집니다. 어깨 `z=90`이 T 포즈, `z=165`면 만세. |
+
+손가락도 같은 규칙입니다. `indexR1`~`indexR3`처럼 손가락 이름 + 좌우 + 마디 번호로
+부르고, `x`가 손바닥 쪽으로 접는 각도입니다. 보통은 손 모양 프리셋으로 충분합니다.
 
 왼쪽·오른쪽은 자동으로 대칭 처리되므로 `upperArmR`과 `upperArmL`에 **같은 숫자**를 주면
 좌우 대칭 포즈가 됩니다. 각 관절에는 실제 가동 범위가 걸려 있어(팔꿈치 `0..150`,
@@ -145,11 +166,14 @@ src/
   main.ts             전체 배선 — 패널, 단축키, 생성 요청, PNG 저장
   types.ts            SceneSpec — 프런트·백엔드가 공유하는 장면 포맷
   rig/
-    bones.ts          인체 골격 정의와 rest 자세 계산
+    bones.ts          49개 뼈 정의(손가락 30개 포함)와 rest 자세 계산
+    mesh/anatomy.ts   인체 표면 단면 정의 — 실측 치수 기반 굴곡
+    mesh/skinBuilder.ts 단면을 이어 붙여 스킨드 메시 생성 + 스킨 웨이트
+    handPoses.ts      손 모양 프리셋 8종
     angles.ts         스윙/트위스트 분해 (짐벌락 없는 구체관절)
     Figure.ts         마네킹 메시·관절 핸들·IK 드래그·접지
     ik.ts             CCD IK 솔버
-    poses.ts          포즈 라이브러리 35종 (한/영 키워드 포함)
+    poses.ts          포즈 라이브러리 49종 (한/영 키워드 포함)
     animals.ts        종별 비율에서 네발동물·조류 리그 생성
     Animal.ts         동물 메시와 포즈
   props/props.ts      프리미티브로 조립하는 사물 29종 (+ 손에 쥐는 위치)
@@ -157,7 +181,7 @@ src/
     lexicon.ts        한국어·영어 어휘 사전
     localEngine.ts    설명 → SceneSpec (오프라인)
   ai/
-    client.ts         /api/pose 호출 + 실패 시 오프라인 폴백
+    client.ts         /api/pose·/api/pose/refine 호출 + 실패 시 오프라인 폴백
     validate.ts       모델 응답 검증·보정
   scene/
     Viewport.ts       렌더러·카메라·조명·자동 프레이밍·PNG 내보내기
@@ -165,9 +189,11 @@ src/
     materials.ts      렌더 스타일별 머티리얼
   ui/                 오른쪽 속성 패널 등 DOM 조립
 server/
-  index.mjs           정적 서빙 + /api/pose, /api/health
+  index.mjs           정적 서빙 + /api/pose, /api/pose/refine, /api/health
   schema.mjs          Claude 도구 스키마와 시스템 프롬프트
 tests/interaction.mjs 브라우저 상호작용 검증 (Playwright)
+tests/ai-mock.mjs     AI 경로 검증 (가짜 백엔드 — API 비용 없음)
+tests/pose-solver.mjs IK로 포즈를 만드는 도구 — "오른손을 눈썹에" 식으로 지정
 ```
 
 에셋이 하나도 없습니다. 인체·동물·사물 전부 코드에서 프리미티브로 조립하므로
@@ -200,21 +226,35 @@ tests/interaction.mjs 브라우저 상호작용 검증 (Playwright)
 ## 검증
 
 ```bash
-npm run typecheck                     # 타입 검사
-npm run build && npm run preview      # 터미널 1
-npm i -D playwright && npm run test:e2e   # 터미널 2
+npm run typecheck                          # 타입 검사
+npm i -D playwright                        # 브라우저 테스트용 (최초 1회)
+npm run build && npm run preview           # 터미널 1
+npm run test:e2e                           # 터미널 2 — 상호작용 15개 검사
+node tests/ai-mock.mjs                     # AI 경로 7개 검사 (서버 불필요)
 ```
 
 `tests/interaction.mjs`는 실제 브라우저를 띄워 손 관절을 끌어 IK가 어깨·팔꿈치를
 움직이는지, 가동범위를 지키는지, 기즈모가 올바른 대상에 붙는지, 카메라 조작과
-PNG 내보내기·되돌리기가 동작하는지를 확인합니다(15개 검사).
+PNG 내보내기·되돌리기가 동작하는지를 확인합니다. `tests/ai-mock.mjs`는 가짜 백엔드를
+띄워 생성 → 렌더 2장 전송 → 2차 보정 적용까지의 경로를 API 비용 없이 검증합니다.
+
+### 포즈를 새로 만들 때
+
+관절 각도를 손으로 찍어 맞추면 손이 턱 *근처*에서 멈춥니다. 대신 접촉점을 지정하고
+IK로 풀게 하세요.
+
+```bash
+node tests/pose-solver.mjs tests/pose-jobs.example.json out.json
+```
 
 ---
 
 ## 알려진 한계
 
-- 인체는 **마네킹**입니다. 손가락·얼굴은 없고, 손은 하나의 덩어리입니다.
-- 접촉은 자동으로 맞춰지지 않습니다. 손이 물건을 정확히 쥐게 하려면 관절을 조금 다듬어야 합니다.
+- 얼굴은 코·눈썹·턱·귀 정도의 덩어리만 있습니다. 이목구비를 그리려면 따로 참고가 필요합니다.
+- 근육 결이나 옷 주름은 없습니다. 실루엣·비례·투시를 잡는 용도입니다.
+- 접촉은 자동으로 맞춰지지 않습니다. 손이 물건을 정확히 쥐게 하려면 관절을 조금 다듬거나
+  2차 보정을 켜세요.
 - 동물 리그는 종별 비율만 다른 공통 골격이라 실루엣이 단순합니다.
 - 오프라인 엔진은 키워드 사전 기반이라 사전에 없는 표현은 놓칠 수 있습니다.
   자유로운 문장을 그대로 이해시키려면 Claude 백엔드를 켜세요.
