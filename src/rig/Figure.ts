@@ -1,12 +1,14 @@
 import {
+  Bone,
   Box3,
-  BoxGeometry,
   BufferGeometry,
-  CapsuleGeometry,
   Group,
+  Matrix4,
   Mesh,
   Object3D,
   Quaternion,
+  Skeleton,
+  SkinnedMesh,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -23,23 +25,63 @@ import {
 } from './bones';
 import { anglesToQuat, clampAngles, quatToAngles, roundVec } from './angles';
 import { findPose } from './poses';
+import { handJoints } from './handPoses';
 import { solveIK } from './ik';
+import { humanBlobs, humanProfiles } from './mesh/anatomy';
+import { buildSkinGeometry } from './mesh/skinBuilder';
 
 const REST: Map<string, RestInfo> = buildRest();
+const BONE_ORDER = HUMAN_BONES.map((b) => b.name);
+const BONE_INDEX = new Map(BONE_ORDER.map((name, i) => [name, i]));
+const BONE_LENGTH = new Map(HUMAN_BONES.map((b) => [b.name, b.len]));
+
+/** Rest world matrices, composed once — the skin is generated against these. */
+const REST_MATRICES: Map<string, Matrix4> = (() => {
+  const out = new Map<string, Matrix4>();
+  const scale = new Vector3(1, 1, 1);
+  for (const def of HUMAN_BONES) {
+    const rest = REST.get(def.name)!;
+    const local = new Matrix4().compose(
+      def.parent ? rest.offset : new Vector3(0, HIP_HEIGHT, 0),
+      rest.local,
+      scale,
+    );
+    const parent = def.parent ? out.get(def.parent) : undefined;
+    out.set(def.name, parent ? new Matrix4().multiplyMatrices(parent, local) : local);
+  }
+  return out;
+})();
 
 interface BuildPreset {
   girth: number;
   scale: number;
-  head: number;
 }
 
 const BUILDS: Record<HumanBuild, BuildPreset> = {
-  average: { girth: 1, scale: 1, head: 1 },
-  slim: { girth: 0.84, scale: 1.02, head: 0.96 },
-  muscular: { girth: 1.24, scale: 1.01, head: 0.94 },
-  heavy: { girth: 1.5, scale: 0.99, head: 1.0 },
-  child: { girth: 0.95, scale: 0.66, head: 1.3 },
+  average: { girth: 1, scale: 1 },
+  slim: { girth: 0.86, scale: 1.02 },
+  muscular: { girth: 1.2, scale: 1.01 },
+  heavy: { girth: 1.48, scale: 0.99 },
+  child: { girth: 0.94, scale: 0.68 },
 };
+
+/** One geometry per body type, shared by every figure that uses it. */
+const GEOMETRY_CACHE = new Map<HumanBuild, BufferGeometry>();
+
+function geometryFor(build: HumanBuild): BufferGeometry {
+  const cached = GEOMETRY_CACHE.get(build);
+  if (cached) return cached;
+  const geometry = buildSkinGeometry({
+    profiles: humanProfiles(),
+    blobs: humanBlobs(),
+    restMatrices: REST_MATRICES,
+    boneIndex: BONE_INDEX,
+    boneLength: BONE_LENGTH,
+    girth: (BUILDS[build] ?? BUILDS.average).girth,
+  });
+  GEOMETRY_CACHE.set(build, geometry);
+  return geometry;
+}
 
 const _v1 = new Vector3();
 const _v2 = new Vector3();
@@ -50,26 +92,33 @@ export interface JointHandle {
   bone: string;
   /** 'joint' rotates the bone, 'tip' drags the end of a limb with IK. */
   kind: 'joint' | 'tip';
+  finger?: 'R' | 'L';
 }
 
 /**
- * A poseable wooden-mannequin figure: a bone hierarchy of ball joints, capsule
- * limbs, click targets on every joint and an IK solver behind the hands and
- * feet so a limb can simply be dragged where you want it.
+ * A poseable figure: one continuous skinned body over a 49-bone skeleton
+ * (including five fingers per hand), click targets on every joint, and an IK
+ * solver behind the hands and feet so a limb can be dragged where you want it.
  */
 export class Figure {
   readonly object = new Group();
-  readonly nodes = new Map<string, Object3D>();
+  readonly nodes = new Map<string, Bone>();
   readonly handles: JointHandle[] = [];
 
   private readonly angles = new Map<string, Vec3>();
-  private readonly geometries: BufferGeometry[] = [];
+  private readonly ownedGeometries: BufferGeometry[] = [];
   private readonly meshes: Mesh[] = [];
+  private skeleton!: Skeleton;
+  private skin!: SkinnedMesh;
+  private outline!: SkinnedMesh;
   private build: HumanBuild = 'average';
   private airborne = false;
+  private fingerSide: 'R' | 'L' | null = null;
+  private handsVisible = true;
 
   limitsEnabled = true;
   id: string;
+  hands: { R: string; L: string } = { R: 'relaxed', L: 'relaxed' };
 
   constructor(spec: HumanEntity) {
     this.id = spec.id;
@@ -83,108 +132,63 @@ export class Figure {
   // ---- construction ----------------------------------------------------
   private construct(): void {
     const preset = BUILDS[this.build] ?? BUILDS.average;
+
     for (const def of HUMAN_BONES) {
       const rest = REST.get(def.name)!;
-      const node = new Object3D();
-      node.name = def.name;
-      node.userData.bone = def.name;
-      node.position.copy(def.parent ? rest.offset : new Vector3(0, HIP_HEIGHT, 0));
-      node.quaternion.copy(rest.local);
-
-      const parent = def.parent ? this.nodes.get(def.parent) : undefined;
-      (parent ?? this.object).add(node);
-      this.nodes.set(def.name, node);
-
-      this.addBoneMesh(node, def, preset);
-      this.addHandles(node, def, preset);
+      const bone = new Bone();
+      bone.name = def.name;
+      bone.userData.bone = def.name;
+      bone.userData.entityId = this.id;
+      bone.position.copy(def.parent ? rest.offset : new Vector3(0, HIP_HEIGHT, 0));
+      bone.quaternion.copy(rest.local);
+      (def.parent ? this.nodes.get(def.parent)! : this.object).add(bone);
+      this.nodes.set(def.name, bone);
       this.angles.set(def.name, [0, 0, 0]);
+      this.addHandle(bone, def, preset);
     }
+
+    this.object.updateMatrixWorld(true);
+    this.skeleton = new Skeleton(BONE_ORDER.map((name) => this.nodes.get(name)!));
+
+    const geometry = geometryFor(this.build);
+    this.skin = new SkinnedMesh(geometry, materials.materialFor('body'));
+    this.skin.castShadow = true;
+    this.skin.receiveShadow = true;
+    this.skin.frustumCulled = false;
+    this.skin.userData.entityId = this.id;
+    this.object.add(this.skin);
+    this.skin.bind(this.skeleton);
+    materials.register(this.skin, 'body');
+    this.meshes.push(this.skin);
+
+    this.outline = new SkinnedMesh(geometry, materials.outline);
+    this.outline.frustumCulled = false;
+    this.outline.visible = materials.style === 'line';
+    this.outline.userData.ignoreRaycast = true;
+    this.object.add(this.outline);
+    this.outline.bind(this.skeleton);
+    materials.register(this.outline, 'outline');
+    this.meshes.push(this.outline);
+
     this.object.scale.setScalar(preset.scale);
   }
 
-  private addBoneMesh(node: Object3D, def: BoneDef, preset: BuildPreset): void {
-    const torsoLike = def.mesh === 'torso' || def.mesh === 'pelvis';
-    const r = def.radius * (torsoLike ? preset.girth : 1 + (preset.girth - 1) * 0.55);
-
-    let geometry: BufferGeometry;
-    let position = new Vector3(0, def.len / 2, 0);
-    let scale = new Vector3(1, 1, 1);
-
-    switch (def.mesh) {
-      case 'head':
-        geometry = new SphereGeometry(def.radius * preset.head, 24, 18);
-        position = new Vector3(0, def.len * 0.46, 0.004);
-        scale = new Vector3(0.94, 1.2, 1.02);
-        break;
-      case 'foot':
-        geometry = new BoxGeometry(r * 1.75, def.len, r * 1.15);
-        position = new Vector3(0, def.len * 0.46, -r * 0.12);
-        break;
-      case 'hand':
-        geometry = new BoxGeometry(r * 1.6, def.len, r * 0.8);
-        break;
-      case 'torso':
-        geometry = new CapsuleGeometry(r, Math.max(def.len - r * 1.2, 0.02), 6, 20);
-        scale = new Vector3(1.04, 1, 0.68);
-        break;
-      case 'pelvis':
-        geometry = new CapsuleGeometry(r, Math.max(def.len - r * 1.1, 0.02), 6, 20);
-        position = new Vector3(0, def.len * 0.42, 0);
-        scale = new Vector3(1.02, 0.94, 0.72);
-        break;
-      default:
-        geometry = new CapsuleGeometry(r, Math.max(def.len - r * 2, 0.02), 5, 16);
-    }
-
-    const mesh = new Mesh(geometry, materials.materialFor('body'));
-    mesh.position.copy(position);
-    mesh.scale.copy(scale);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.entityId = this.id;
-    mesh.userData.bone = def.name;
-    node.add(mesh);
-    materials.register(mesh, 'body');
-    this.geometries.push(geometry);
-    this.meshes.push(mesh);
-    this.addOutline(node, geometry, position, scale);
-
-    if (def.ball > 0) {
-      const ballR = def.ball * (1 + (preset.girth - 1) * 0.4);
-      const ballGeo = new SphereGeometry(ballR, 16, 12);
-      const ball = new Mesh(ballGeo, materials.materialFor('joint'));
-      ball.castShadow = true;
-      ball.userData.entityId = this.id;
-      ball.userData.bone = def.name;
-      node.add(ball);
-      materials.register(ball, 'joint');
-      this.geometries.push(ballGeo);
-      this.meshes.push(ball);
-      this.addOutline(node, ballGeo, new Vector3(), new Vector3(1, 1, 1));
-    }
-  }
-
-  private addOutline(node: Object3D, geometry: BufferGeometry, position: Vector3, scale: Vector3): void {
-    const outline = new Mesh(geometry, materials.outline);
-    outline.position.copy(position);
-    outline.scale.copy(scale);
-    outline.visible = materials.style === 'line';
-    outline.userData.ignoreRaycast = true;
-    node.add(outline);
-    materials.register(outline, 'outline');
-    this.meshes.push(outline);
-  }
-
-  private addHandles(node: Object3D, def: BoneDef, preset: BuildPreset): void {
-    const size = 0.024 / preset.scale;
-    const geo = new SphereGeometry(size, 12, 10);
-    this.geometries.push(geo);
+  private addHandle(bone: Bone, def: BoneDef, preset: BuildPreset): void {
+    const size = (def.minor ? 0.011 : 0.023) / preset.scale;
+    const geo = new SphereGeometry(size, def.minor ? 8 : 12, def.minor ? 6 : 10);
+    this.ownedGeometries.push(geo);
 
     const joint = new Mesh(geo, materials.handle);
     joint.renderOrder = 999;
     joint.userData = { entityId: this.id, bone: def.name, handle: 'joint' };
-    node.add(joint);
-    this.handles.push({ mesh: joint, bone: def.name, kind: 'joint' });
+    joint.visible = !def.minor;
+    bone.add(joint);
+    this.handles.push({
+      mesh: joint,
+      bone: def.name,
+      kind: 'joint',
+      finger: def.minor ? (def.side === 'L' ? 'L' : 'R') : undefined,
+    });
     this.meshes.push(joint);
 
     if (def.tipHandle) {
@@ -192,7 +196,7 @@ export class Figure {
       tip.position.set(0, def.len, 0);
       tip.renderOrder = 999;
       tip.userData = { entityId: this.id, bone: def.name, handle: 'tip' };
-      node.add(tip);
+      bone.add(tip);
       this.handles.push({ mesh: tip, bone: def.name, kind: 'tip' });
       this.meshes.push(tip);
     }
@@ -232,23 +236,36 @@ export class Figure {
 
   resetPose(): void {
     for (const def of HUMAN_BONES) this.setJoint(def.name, [0, 0, 0]);
+    this.applyHandPose('R', this.hands.R);
+    this.applyHandPose('L', this.hands.L);
   }
 
-  /** Copies every left bone's angles onto its right counterpart (or vice versa). */
+  applyHandPose(side: 'R' | 'L', poseId: string): void {
+    this.hands[side] = poseId;
+    for (const [bone, angles] of Object.entries(handJoints(poseId, side))) {
+      this.setJoint(bone, angles);
+    }
+  }
+
+  /** Copies every bone's angles from one side onto the other. */
   mirrorPose(from: 'L' | 'R'): void {
+    const to = from === 'L' ? 'R' : 'L';
     for (const def of HUMAN_BONES) {
       if (def.side !== from) continue;
-      const other = `${def.name.slice(0, -1)}${from === 'L' ? 'R' : 'L'}`;
+      const other = def.name.replace(new RegExp(`${from}(\\d?)$`), `${to}$1`);
       if (BONE_BY_NAME[other]) this.setJoint(other, this.getJoint(def.name));
     }
+    this.hands[to] = this.hands[from];
   }
 
   applyPose(poseId: string): void {
     const pose = findPose(poseId);
     if (!pose) return;
     this.resetPose();
-    for (const [bone, angles] of Object.entries(pose.joints)) {
-      this.setJoint(bone, angles as Vec3);
+    for (const [bone, angles] of Object.entries(pose.joints)) this.setJoint(bone, angles as Vec3);
+    if (pose.hands) {
+      this.applyHandPose('R', pose.hands.R ?? this.hands.R);
+      this.applyHandPose('L', pose.hands.L ?? this.hands.L);
     }
     this.airborne = pose.airborne === true;
     if (pose.root?.rotation) {
@@ -274,14 +291,16 @@ export class Figure {
     this.object.scale.setScalar(preset.scale * (spec.scale ?? 1));
     this.object.visible = spec.visible !== false;
 
+    const pose = spec.pose ? findPose(spec.pose) : undefined;
+    this.hands = {
+      R: spec.hands?.R ?? pose?.hands?.R ?? 'relaxed',
+      L: spec.hands?.L ?? pose?.hands?.L ?? 'relaxed',
+    };
     this.resetPose();
     this.airborne = false;
-    if (spec.pose) {
-      const pose = findPose(spec.pose);
-      if (pose) {
-        for (const [bone, angles] of Object.entries(pose.joints)) this.setJoint(bone, angles as Vec3);
-        this.airborne = pose.airborne === true;
-      }
+    if (pose) {
+      for (const [bone, angles] of Object.entries(pose.joints)) this.setJoint(bone, angles as Vec3);
+      this.airborne = pose.airborne === true;
     }
     if (spec.joints) {
       for (const [bone, angles] of Object.entries(spec.joints)) this.setJoint(bone, angles as Vec3);
@@ -300,6 +319,7 @@ export class Figure {
       kind: 'human',
       build: this.build,
       pose: undefined,
+      hands: { ...this.hands },
       joints,
       position: [this.object.position.x, this.object.position.y, this.object.position.z],
       rotation: [
@@ -366,7 +386,16 @@ export class Figure {
   }
 
   setHandlesVisible(visible: boolean): void {
-    for (const h of this.handles) h.mesh.visible = visible;
+    this.handsVisible = visible;
+    for (const h of this.handles) {
+      h.mesh.visible = visible && (!h.finger || h.finger === this.fingerSide);
+    }
+  }
+
+  /** Finger handles are only shown for the hand currently being worked on. */
+  setFingerHandles(side: 'R' | 'L' | null): void {
+    this.fingerSide = side;
+    this.setHandlesVisible(this.handsVisible);
   }
 
   highlight(bone: string | null, kind: 'joint' | 'tip' | null): void {
@@ -382,8 +411,9 @@ export class Figure {
     const scale = this.object.scale.x;
     let minY = Infinity;
     for (const def of HUMAN_BONES) {
+      if (def.minor) continue;
       const node = this.nodes.get(def.name)!;
-      const r = (def.mesh === 'foot' ? def.radius * 0.6 : def.radius) * scale;
+      const r = (def.mesh === 'foot' ? def.radius * 0.55 : def.radius * 0.85) * scale;
       node.getWorldPosition(_v1);
       _v2.set(0, def.len, 0).applyMatrix4(node.matrixWorld);
       minY = Math.min(minY, _v1.y - r, _v2.y - r);
@@ -392,12 +422,26 @@ export class Figure {
   }
 
   boundingBox(target = new Box3()): Box3 {
-    return target.setFromObject(this.object);
+    target.makeEmpty();
+    this.object.updateMatrixWorld(true);
+    const scale = this.object.scale.x;
+    for (const def of HUMAN_BONES) {
+      const node = this.nodes.get(def.name)!;
+      const r = def.radius * scale;
+      node.getWorldPosition(_v1);
+      target.expandByPoint(_v1.clone().addScalar(r));
+      target.expandByPoint(_v1.clone().addScalar(-r));
+      _v2.set(0, def.len, 0).applyMatrix4(node.matrixWorld);
+      target.expandByPoint(_v2.clone().addScalar(r));
+      target.expandByPoint(_v2.clone().addScalar(-r));
+    }
+    return target;
   }
 
   dispose(): void {
     for (const mesh of this.meshes) materials.unregister(mesh);
-    for (const geo of this.geometries) geo.dispose();
+    for (const geo of this.ownedGeometries) geo.dispose();
+    this.skeleton.dispose();
     this.object.removeFromParent();
     this.nodes.clear();
     this.handles.length = 0;

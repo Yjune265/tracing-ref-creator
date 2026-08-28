@@ -53,6 +53,8 @@ export interface HumanEntity extends EntityBase {
   build?: HumanBuild;
   /** Named pose from the built-in library, applied before `joints`. */
   pose?: string;
+  /** Hand shape per side: an id from the hand-pose library. */
+  hands?: { R?: string; L?: string };
   /** Per-bone euler overrides, in degrees. Keys are bone names. */
   joints?: Record<string, Vec3>;
 }

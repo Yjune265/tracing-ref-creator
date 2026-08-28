@@ -24,6 +24,8 @@ export interface PoseDef {
    * stance — "의자에 앉아 턱을 괴고 생각하는" is sitting_chair + thinking.
    */
   upper?: boolean;
+  /** Hand shapes this pose implies — a fist for a punch, a grip for a sword. */
+  hands?: { R?: string; L?: string };
   /** Props that make the pose readable (a chair to sit on, a sword to hold). */
   props?: PoseProp[];
   camera?: Partial<CameraSpec>;
@@ -190,6 +192,7 @@ export const POSES: PoseDef[] = [
     id: 'walking',
     label: '걷기',
     keywords: ['걷', '걸어', '보행', '산책', 'walk', 'walking', 'stroll'],
+    hands: { R: 'relaxed', L: 'relaxed' },
     joints: {
       thighR: [26, 0, 3], shinR: [-14, 0, 0], footR: [6, 0, 0],
       thighL: [-18, 0, 3], shinL: [-24, 0, 0], footL: [-22, 0, 0],
@@ -202,6 +205,7 @@ export const POSES: PoseDef[] = [
     id: 'running',
     label: '달리기',
     keywords: ['달리', '뛰는', '뛰어', '조깅', '질주', 'run', 'running', 'sprint', 'jog', 'dash'],
+    hands: { R: 'fist', L: 'fist' },
     joints: {
       thighR: [52, 0, 4], shinR: [-34, 0, 0], footR: [12, 0, 0],
       thighL: [-26, 0, 4], shinL: [-78, 0, 0], footL: [-28, 0, 0],
@@ -216,6 +220,7 @@ export const POSES: PoseDef[] = [
     keywords: ['점프', '뛰어올', '도약', '공중', 'jump', 'jumping', 'leap', 'mid-air'],
     root: { position: [0, 0.38, 0] },
     airborne: true,
+    hands: { R: 'open', L: 'open' },
     joints: {
       thighR: [46, 0, 9], shinR: [-84, 0, 0], footR: [-28, 0, 0],
       thighL: [22, 0, 7], shinL: [-52, 0, 0], footL: [-30, 0, 0],
@@ -229,6 +234,7 @@ export const POSES: PoseDef[] = [
     label: '만세 / 두 손 들기',
     keywords: ['만세', '두 손 들', '양손 들', '손들', '항복', '팔 들어올', 'hands up', 'arms up', 'raise both arms', 'surrender', 'cheer'],
     upper: true,
+    hands: { R: 'open', L: 'open' },
     joints: {
       upperArmR: [-6, 0, 166], forearmR: [10, 0, 0],
       upperArmL: [-6, 0, 166], forearmL: [10, 0, 0],
@@ -240,6 +246,7 @@ export const POSES: PoseDef[] = [
     label: '손 흔들기',
     keywords: ['손 흔', '인사하는', '반갑', '하이', 'wave', 'waving', 'greet', 'hello'],
     upper: true,
+    hands: { R: 'open', L: 'relaxed' },
     joints: {
       upperArmR: [-6, 0, 146], forearmR: [34, 0, 0], handR: [-16, 0, 22],
       upperArmL: [6, 0, 7], forearmL: [16, 14, 0],
@@ -251,6 +258,7 @@ export const POSES: PoseDef[] = [
     label: '가리키기',
     keywords: ['가리키', '지목', '손가락', 'point', 'pointing'],
     upper: true,
+    hands: { R: 'point', L: 'relaxed' },
     joints: {
       upperArmR: [76, 0, 16], forearmR: [8, 0, 0], handR: [-12, 0, 0],
       upperArmL: [4, 0, 6], forearmL: [14, 12, 0],
@@ -273,6 +281,7 @@ export const POSES: PoseDef[] = [
     label: '턱 괴고 생각하기',
     keywords: ['생각', '고민', '턱을 괴', '턱 괴', '사색', 'think', 'thinking', 'ponder', 'chin'],
     upper: true,
+    hands: { R: 'pinch', L: 'relaxed' },
     joints: {
       upperArmR: [14, 0, -26], forearmR: [150, 46, 0], handR: [-22, 0, -14],
       upperArmL: [26, 0, -22], forearmL: [92, 58, 0], handL: [-12, 0, 0],
@@ -284,6 +293,7 @@ export const POSES: PoseDef[] = [
     label: '기도하기',
     keywords: ['기도', '두손 모', '두 손 모', '빌', 'pray', 'praying', 'hands together'],
     upper: true,
+    hands: { R: 'open', L: 'open' },
     joints: {
       upperArmR: [44, 0, 9], forearmR: [104, 34, 0], handR: [-16, 0, -8],
       upperArmL: [44, 0, 9], forearmL: [104, 34, 0], handL: [-16, 0, -8],
@@ -305,6 +315,7 @@ export const POSES: PoseDef[] = [
     id: 'stretch',
     label: '기지개 켜기',
     keywords: ['기지개', '스트레칭', '늘이', 'stretch', 'stretching', 'yawn'],
+    hands: { R: 'open', L: 'open' },
     joints: {
       upperArmR: [-12, 0, 162], forearmR: [18, 0, 0],
       upperArmL: [-12, 0, 162], forearmL: [18, 0, 0],
@@ -316,6 +327,7 @@ export const POSES: PoseDef[] = [
     id: 'fighting',
     label: '파이팅 자세',
     keywords: ['파이팅', '싸움', '격투', '복싱', '가드', '전투', 'fight', 'fighting', 'combat', 'boxing', 'guard', 'stance'],
+    hands: { R: 'fist', L: 'fist' },
     joints: {
       hips: [0, -28, 0], chest: [4, -6, 0], spine: [6, 0, 0], head: [0, 30, 0],
       thighR: [-16, 0, 12], shinR: [-22, 0, 0], footR: [-8, 0, 0],
@@ -328,6 +340,7 @@ export const POSES: PoseDef[] = [
     id: 'punch',
     label: '펀치',
     keywords: ['펀치', '주먹', '때리', '치는', 'punch', 'punching', 'strike'],
+    hands: { R: 'fist', L: 'fist' },
     joints: {
       hips: [0, 16, 0], chest: [2, 26, 0], spine: [6, 6, 0], head: [0, -22, 0],
       upperArmR: [90, 0, 10], forearmR: [4, 0, 0], handR: [-6, 0, 0],
@@ -340,6 +353,7 @@ export const POSES: PoseDef[] = [
     id: 'kick',
     label: '발차기',
     keywords: ['발차기', '차는', '킥', '태권', 'kick', 'kicking'],
+    hands: { R: 'fist', L: 'fist' },
     joints: {
       thighR: [104, 0, 6], shinR: [-16, 0, 0], footR: [-26, 0, 0],
       thighL: [-10, 0, 4], shinL: [-10, 0, 0], footL: [-6, 0, 0],
@@ -353,6 +367,7 @@ export const POSES: PoseDef[] = [
     id: 'sword',
     label: '검 들기',
     keywords: ['검', '칼', '무사', '사무라이', '기사', 'sword', 'katana', 'blade', 'swordsman'],
+    hands: { R: 'grip', L: 'grip' },
     joints: {
       hips: [0, -20, 0], spine: [6, 0, 0], chest: [2, -6, 0], head: [0, 24, 0],
       upperArmR: [34, 0, 12], forearmR: [96, 28, 0], handR: [-18, 0, 0],
@@ -366,6 +381,7 @@ export const POSES: PoseDef[] = [
     id: 'aiming',
     label: '조준하기',
     keywords: ['조준', '겨누', '총', '사격', 'aim', 'aiming', 'shoot', 'gun', 'pistol'],
+    hands: { R: 'grip', L: 'grip' },
     joints: {
       hips: [0, -22, 0], chest: [0, -14, 0], head: [0, 34, 0], spine: [6, 0, 0],
       upperArmR: [84, 0, 12], forearmR: [14, 0, 0], handR: [-8, 0, 0],
@@ -379,6 +395,7 @@ export const POSES: PoseDef[] = [
     id: 'pushing',
     label: '밀기',
     keywords: ['밀는', '미는', '밀어', '밀기', 'push', 'pushing'],
+    hands: { R: 'open', L: 'open' },
     joints: {
       upperArmR: [80, 0, 11], forearmR: [24, 0, 0], handR: [-24, 0, 0],
       upperArmL: [80, 0, 11], forearmL: [24, 0, 0], handL: [-24, 0, 0],
@@ -392,6 +409,7 @@ export const POSES: PoseDef[] = [
     label: '물건 들기',
     keywords: ['들고', '나르', '옮기', '상자', 'carry', 'carrying', 'hold box', 'lift'],
     upper: true,
+    hands: { R: 'grip', L: 'grip' },
     joints: {
       upperArmR: [58, 0, 14], forearmR: [72, 28, 0], handR: [-10, 0, 0],
       upperArmL: [58, 0, 14], forearmL: [72, 28, 0], handL: [-10, 0, 0],
@@ -404,6 +422,7 @@ export const POSES: PoseDef[] = [
     id: 'climbing',
     label: '기어오르기',
     keywords: ['오르', '매달', '클라이밍', '등반', 'climb', 'climbing', 'hang'],
+    hands: { R: 'grip', L: 'grip' },
     joints: {
       upperArmR: [8, 0, 152], forearmR: [30, 0, 0], handR: [-20, 0, 0],
       upperArmL: [34, 0, 92], forearmL: [74, 22, 0], handL: [-20, 0, 0],
@@ -418,6 +437,7 @@ export const POSES: PoseDef[] = [
     keywords: ['날아', '비행', '하늘', '슈퍼히어로', '히어로', 'fly', 'flying', 'superhero', 'soar'],
     root: { position: [0, 1.25, 0], rotation: [58, 0, 0] },
     airborne: true,
+    hands: { R: 'fist', L: 'fist' },
     joints: {
       upperArmR: [166, 0, 8], forearmR: [6, 0, 0],
       upperArmL: [40, 0, 16], forearmL: [30, 0, 0],
@@ -431,6 +451,7 @@ export const POSES: PoseDef[] = [
     id: 'dancing',
     label: '춤추기',
     keywords: ['춤', '댄스', '무용', 'dance', 'dancing'],
+    hands: { R: 'open', L: 'open' },
     joints: {
       hips: [0, 14, 7], spine: [4, 0, -4], chest: [0, -14, -6], head: [6, -12, 4],
       upperArmR: [-16, 0, 152], forearmR: [42, 0, 0], handR: [-16, 0, 0],
@@ -445,6 +466,7 @@ export const POSES: PoseDef[] = [
     keywords: ['넘어지', '떨어지', '추락', '낙하', 'fall', 'falling', 'tumble'],
     root: { position: [0, 1.05, 0], rotation: [-38, 12, 18] },
     airborne: true,
+    hands: { R: 'open', L: 'open' },
     joints: {
       upperArmR: [-52, 0, 96], forearmR: [58, 0, 0],
       upperArmL: [-38, 0, 128], forearmL: [42, 0, 0],

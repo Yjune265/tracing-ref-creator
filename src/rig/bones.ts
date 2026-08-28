@@ -35,6 +35,14 @@ export interface BoneDef {
   ball: number;
   /** Joint position relative to the parent's base joint, world rest space. */
   offset?: Vec3;
+  /**
+   * 'parent' reads `dir`/`offset` in the parent bone's rest frame instead of
+   * world space — much easier to author for fingers, which hang off a hand
+   * that is itself rotated.
+   */
+  frame?: 'world' | 'parent';
+  /** Hidden from the joint list; posed through hand presets instead. */
+  minor?: boolean;
   /** Reference vector used to build the flexion axis (horizontal bones need one). */
   xRef?: Vec3;
   /** Pose-space limits in degrees: [minX, maxX, minY, maxY, minZ, maxZ]. */
@@ -99,6 +107,66 @@ export const HUMAN_BONES: BoneDef[] = [
 /** Root joint height of the rest skeleton (hip pivot above the ground). */
 export const HIP_HEIGHT = 0.95;
 
+/**
+ * Fingers, authored in the hand bone's own frame:
+ *   +Y runs down the fingers, +Z is the thumb side, and the palm faces -X.
+ * `xRef` puts the flexion axis across the knuckles so +x curls a finger into
+ * the palm and +z spreads it, mirrored automatically on the left hand.
+ */
+const FINGERS: {
+  name: string;
+  label: string;
+  base: Vec3;
+  dir: Vec3;
+  lengths: [number, number, number];
+  radius: number;
+}[] = [
+  { name: 'thumb', label: '엄지', base: [-0.004, 0.024, 0.024], dir: [-0.46, 0.56, 0.69],
+    lengths: [0.036, 0.030, 0.024], radius: 0.0125 },
+  { name: 'index', label: '검지', base: [-0.001, 0.086, 0.025], dir: [-0.07, 0.99, 0.09],
+    lengths: [0.042, 0.026, 0.020], radius: 0.0102 },
+  { name: 'middle', label: '중지', base: [0.000, 0.092, 0.008], dir: [-0.06, 1, 0.02],
+    lengths: [0.046, 0.029, 0.021], radius: 0.0104 },
+  { name: 'ring', label: '약지', base: [0.001, 0.088, -0.009], dir: [-0.06, 0.99, -0.05],
+    lengths: [0.042, 0.027, 0.020], radius: 0.0097 },
+  { name: 'pinky', label: '새끼', base: [0.003, 0.079, -0.026], dir: [-0.07, 0.98, -0.14],
+    lengths: [0.032, 0.021, 0.018], radius: 0.0085 },
+];
+
+const CURL: [number, number, number, number, number, number] = [-25, 110, -12, 12, -22, 22];
+const CURL_TIP: [number, number, number, number, number, number] = [-10, 120, -6, 6, -6, 6];
+
+function fingerBones(side: 'R' | 'L'): BoneDef[] {
+  const bones: BoneDef[] = [];
+  const tag = side === 'R' ? '오른' : '왼';
+  for (const finger of FINGERS) {
+    for (let i = 0; i < 3; i++) {
+      const name = `${finger.name}${side}${i + 1}`;
+      bones.push({
+        name,
+        parent: i === 0 ? `hand${side}` : `${finger.name}${side}${i}`,
+        side,
+        frame: 'parent',
+        dir: i === 0 ? finger.dir : [0, 1, 0],
+        offset: i === 0 ? finger.base : undefined,
+        len: finger.lengths[i],
+        radius: finger.radius * (1 - i * 0.13),
+        mesh: 'capsule',
+        ball: 0,
+        xRef: [0, 0, side === 'R' ? 1 : -1],
+        limits: i === 2 ? CURL_TIP : CURL,
+        label: `${tag} ${finger.label}${i + 1}`,
+        minor: true,
+      });
+    }
+  }
+  return bones;
+}
+
+export const FINGER_NAMES = FINGERS.map((f) => f.name);
+
+HUMAN_BONES.push(...fingerBones('R'), ...fingerBones('L'));
+
 export const BONE_BY_NAME: Record<string, BoneDef> = Object.fromEntries(
   HUMAN_BONES.map((b) => [b.name, b]),
 );
@@ -145,16 +213,24 @@ export function buildRest(bones: BoneDef[] = HUMAN_BONES, rootHeight = HIP_HEIGH
   const rest = new Map<string, RestInfo>();
   const byName: Record<string, BoneDef> = Object.fromEntries(bones.map((b) => [b.name, b]));
   for (const b of bones) {
-    const dir = new Vector3(...b.dir).normalize();
-    const world = restQuaternion(dir, b.xRef);
     const parent = b.parent ? rest.get(b.parent) : undefined;
     const parentDef = b.parent ? byName[b.parent] : undefined;
+    const inParentFrame = b.frame === 'parent' && parent !== undefined;
+
+    const dir = new Vector3(...b.dir).normalize();
+    if (inParentFrame) dir.applyQuaternion(parent.world).normalize();
+    const xRef: Vec3 | undefined = b.xRef;
+    const world = restQuaternion(dir, xRef);
 
     let worldOffset: Vector3;
     if (b.offset) {
       worldOffset = new Vector3(...b.offset);
-    } else if (parentDef) {
-      worldOffset = new Vector3(...parentDef.dir).normalize().multiplyScalar(parentDef.len);
+      if (inParentFrame) worldOffset.applyQuaternion(parent.world);
+    } else if (parentDef && parent) {
+      // Default: sit at the parent's tip. The parent's own +Y axis is its
+      // direction by construction, so this works whichever frame it was
+      // authored in.
+      worldOffset = new Vector3(0, parentDef.len, 0).applyQuaternion(parent.world);
     } else {
       worldOffset = new Vector3(0, 0, 0);
     }
@@ -187,6 +263,16 @@ export const HUMAN_GROUPS: { label: string; bones: string[] }[] = [
   { label: '오른다리', bones: ['thighR', 'shinR', 'footR'] },
   { label: '왼다리', bones: ['thighL', 'shinL', 'footL'] },
 ];
+
+/** Finger bones of one hand, grouped for the hand editor. */
+export function fingerGroups(side: 'R' | 'L'): { label: string; bones: string[] }[] {
+  return FINGERS.map((f) => ({
+    label: f.label,
+    bones: [1, 2, 3].map((i) => `${f.name}${side}${i}`),
+  }));
+}
+
+export const MAIN_BONES = HUMAN_BONES.filter((b) => !b.minor).map((b) => b.name);
 
 /** Left/right counterpart of a bone, for mirroring a pose. */
 export function counterpart(name: string): string | null {
