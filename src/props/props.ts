@@ -280,6 +280,18 @@ export class Prop {
       materials.register(mesh, 'prop', spec.color);
       this.geometries.push(part.geo);
       this.meshes.push(mesh);
+
+      // Props need the same inverted-hull outline as the figure, or line-art
+      // mode renders them white on white.
+      const outline = new Mesh(part.geo, materials.outline);
+      outline.position.copy(mesh.position);
+      outline.rotation.copy(mesh.rotation);
+      outline.scale.copy(mesh.scale);
+      outline.visible = materials.style === 'line';
+      outline.userData.ignoreRaycast = true;
+      this.object.add(outline);
+      materials.register(outline, 'outline');
+      this.meshes.push(outline);
     }
   }
 
